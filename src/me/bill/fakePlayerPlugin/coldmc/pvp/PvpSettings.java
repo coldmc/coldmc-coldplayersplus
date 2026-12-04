@@ -12,6 +12,8 @@ import org.bukkit.configuration.file.YamlConfiguration;
 final class PvpSettings {
     final boolean enabled;
     final boolean idleWhenEmpty;
+    final boolean despawnWhenEmpty;
+    final int despawnAfterSeconds;
     final int maxBots;
     final boolean kitpvp;
     final String arena;
@@ -46,6 +48,8 @@ final class PvpSettings {
     PvpSettings(YamlConfiguration c) {
         enabled = c.getBoolean("enabled", true);
         idleWhenEmpty = c.getBoolean("idle-when-empty", true);
+        despawnWhenEmpty = c.getBoolean("despawn-when-empty", true);
+        despawnAfterSeconds = Math.max(5, c.getInt("despawn-after-seconds", 30));
         maxBots = Math.max(0, c.getInt("max-bots", 8));
         kitpvp = c.getBoolean("kitpvp.enabled", true);
         arena = c.getString("kitpvp.arena", "");

@@ -71,6 +71,8 @@ public final class PvpBots implements Listener {
     private boolean staleSwept;
     /** False while no real player is anywhere the bots could fight (idle-when-empty): brains and auto-fill stand still. */
     private volatile boolean awake = true;
+    /** When awake last became false (for despawn-when-empty). */
+    private long idleSince;
 
     public PvpBots(FakePlayerPlugin plugin) { this.plugin = plugin; }
 
@@ -240,6 +242,10 @@ public final class PvpBots implements Listener {
             lastFill = now;
             autoFill();
         }
+        if (!awake && settings.enabled && settings.despawnWhenEmpty && idleSince > 0
+                && now - idleSince >= settings.despawnAfterSeconds * 1000L && !brains.isEmpty()) {
+            despawnIdleBatch();
+        }
         if (settings.enabled) duelFill(now);
     }
 
@@ -322,8 +328,32 @@ public final class PvpBots implements Listener {
         if (!want) for (BotBrain b : brains.values()) if (b.forcedTarget != null) { want = true; break; }
         if (want == awake) return;
         awake = want;
-        if (!want) for (BotBrain b : brains.values()) b.sleep(b.fp.getPlayer());
+        if (!want) {
+            idleSince = System.currentTimeMillis();
+            for (BotBrain b : brains.values()) b.sleep(b.fp.getPlayer());
+        } else {
+            idleSince = 0;
+            // Repopulate promptly when a real player enters KitPvP.
+            lastFill = 0;
+        }
         plugin.getLogger().info("[pvp] " + (want ? "a player is in KitPvP: bots resume." : "no player in KitPvP: bots idle."));
+    }
+
+    /** Despawns up to 2 idle PvP bots per second when KitPvP has been empty, dropping their server load to zero. */
+    private void despawnIdleBatch() {
+        int removed = 0;
+        for (BotBrain b : new ArrayList<>(brains.values())) {
+            if (b.forcedTarget != null) continue;
+            String name = b.fp.getName();
+            pending.remove(name.toLowerCase(Locale.ROOT));
+            brains.remove(b.id);
+            detachQuiet(b);
+            manager().delete(name, "cpp_pvp_idle");
+            if (++removed >= 2) break;
+        }
+        if (removed > 0 && brains.isEmpty()) {
+            plugin.getLogger().info("[pvp] all idle PvP bots despawned while KitPvP is empty.");
+        }
     }
 
     private boolean realPlayerWhereBotsFight() {
@@ -598,6 +628,7 @@ public final class PvpBots implements Listener {
         else loc = parseLocation(settings.spawnLocation, at);
         if (loc == null) return 0;
         int started = 0;
+        if (!autoFill && !awake) idleSince = System.currentTimeMillis();
         final Location spawnAt = loc.clone();
         for (int i = 0; i < count && brains.size() + pendingSpawns() < settings.maxBots; i++) {
             String name = freeName();

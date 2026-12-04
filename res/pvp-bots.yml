@@ -20,6 +20,10 @@ enabled: true
 # pick up again within a second of a player arriving. A bot sent after someone with
 # /cpp pvp fight stays awake.
 idle-when-empty: true
+# Despawn idle PvP bots after KitPvP has been empty this many seconds, dropping their server load
+# (Paper physics, Typewriter, BetterHud, MMO plugins) to zero until a real player enters KitPvP.
+despawn-when-empty: true
+despawn-after-seconds: 30
 
 # Most PvP bots that may be active at once (assigned by command and auto-fill together).
 max-bots: 8
