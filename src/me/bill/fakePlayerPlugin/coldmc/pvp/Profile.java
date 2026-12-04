@@ -44,6 +44,8 @@ public final class Profile {
     public final double focus;
     /** Chance per second to use a kit's ability item when a target is near. */
     public final double ability;
+    /** Ranked ELO rating reported to KitPvP via cpp_bot_elo metadata. */
+    public final double elo;
 
     private Profile(String id, ConfigurationSection c, Profile d) {
         this.id = id;
@@ -69,6 +71,7 @@ public final class Profile {
         temperature = clamp(c.getDouble("temperature", d == null ? 1.0 : d.temperature), 0.5, 3);
         focus = clamp(c.getDouble("focus", d == null ? 0.6 : d.focus), 0, 1);
         ability = clamp(c.getDouble("ability-use", d == null ? 0.2 : d.ability), 0, 1);
+        elo = clamp(c.getDouble("elo", d == null ? 1000 : d.elo), 0, 5000);
     }
 
     public static Profile of(String id, ConfigurationSection c, Profile defaults) { return new Profile(id, c, defaults); }
@@ -83,7 +86,7 @@ public final class Profile {
     public static int between(int a, int b) { return b <= a ? a : a + ThreadLocalRandom.current().nextInt(b - a + 1); }
 
     @Override public String toString() {
-        return id + " (react " + reactMinMs + "-" + reactMaxMs + " ms, aim ±" + aimError + "°, " + cpsMin + "-" + cpsMax
+        return id + " (elo " + Math.round(elo) + ", react " + reactMinMs + "-" + reactMaxMs + " ms, aim ±" + aimError + "°, " + cpsMin + "-" + cpsMax
                 + " cps, miss " + Math.round(missChance * 100) + "%, reach " + reach + ")";
     }
 

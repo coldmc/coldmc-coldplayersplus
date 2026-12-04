@@ -51,7 +51,8 @@ kitpvp:
     fill-to: 6
     check-seconds: 20
     # A new bot draws its profile from this list (repeat a name to make it more likely).
-    profiles: [rookie, casual, casual, skilled]
+    # casual (1000 / Bronze) is most common, skilled (1200 / Silver) is rarer, veteran (1800 / Diamond) is rarest.
+    profiles: [casual, casual, casual, casual, casual, skilled, skilled, skilled, veteran]
     # Where a new bot appears before it joins (it is moved to the arena by KitPvP).
     # '' = the arena's first spawn.
     spawn-location: ''
@@ -202,6 +203,7 @@ learning:
 # reaction-ms / cps / soup-ticks / refill-ticks: {min, max}.
 profiles:
   default:
+    elo: 1000
     reaction-ms: {min: 250, max: 400}
     aim-error-deg: 6
     turn-speed: 18
@@ -221,6 +223,7 @@ profiles:
     focus: 0.6
     ability-use: 0.2
   rookie:
+    elo: 900
     reaction-ms: {min: 380, max: 600}
     aim-error-deg: 11
     turn-speed: 10
@@ -240,6 +243,7 @@ profiles:
     focus: 0.8
     ability-use: 0.05
   casual:
+    elo: 1000
     reaction-ms: {min: 280, max: 450}
     aim-error-deg: 7.5
     turn-speed: 15
@@ -259,6 +263,7 @@ profiles:
     focus: 0.65
     ability-use: 0.15
   skilled:
+    elo: 1200
     reaction-ms: {min: 220, max: 330}
     aim-error-deg: 4.5
     turn-speed: 22
@@ -280,6 +285,7 @@ profiles:
   # The strongest stock profile is still below a good player: ~200 ms reactions, a few degrees
   # of aim error, no perfect reach, and it still makes mistakes.
   veteran:
+    elo: 1800
     reaction-ms: {min: 190, max: 280}
     aim-error-deg: 3.5
     turn-speed: 26

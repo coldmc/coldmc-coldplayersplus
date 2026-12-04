@@ -70,7 +70,7 @@ public final class PvpCommand implements FppCommand {
                 if (a.length < 3) return usage(s, "profile <bot|all> <profile>");
                 if (!svc.settings().profiles.containsKey(a[2].toLowerCase(Locale.ROOT))) { s.sendMessage("§cNo profile " + a[2] + "."); return true; }
                 int n = 0;
-                for (FakePlayer fp : bots(a[1])) { BotBrain b = svc.brain(fp.getPlayer()); if (b != null) { b.profile = svc.settings().profile(a[2]); svc.pending().put(fp.getName().toLowerCase(Locale.ROOT), new String[]{b.profile.id, b.autoFill ? "1" : "0"}); n++; } }
+                for (FakePlayer fp : bots(a[1])) { BotBrain b = svc.brain(fp.getPlayer()); if (b != null) { b.profile = svc.settings().profile(a[2]); svc.syncProfileMeta(b); svc.pending().put(fp.getName().toLowerCase(Locale.ROOT), new String[]{b.profile.id, b.autoFill ? "1" : "0"}); n++; } }
                 s.sendMessage("§a" + n + " bot(s) now " + a[2].toLowerCase(Locale.ROOT) + ".");
                 svc.saveState();
             }
@@ -93,7 +93,7 @@ public final class PvpCommand implements FppCommand {
                     Player p = b.fp.getPlayer();
                     Player t = b.target() == null ? null : Bukkit.getPlayer(b.target());
                     String where = p == null ? "offline" : kp != null && kp.inGame(p) ? "KitPvP " + kp.arenaId(p) + ", kit " + (kp.kitId(p) == null ? "-" : kp.kitId(p)) : p.getWorld().getName();
-                    s.sendMessage(" §e" + b.fp.getName() + " §7" + b.profile.id + (b.autoFill ? " (auto)" : "") + " · " + where
+                    s.sendMessage(" §e" + b.fp.getName() + " §7" + b.profile.id + " (" + Math.round(b.profile.elo) + " ELO)" + (b.autoFill ? " (auto)" : "") + " · " + where
                             + (p != null ? " · " + Math.round(p.getHealth()) + " hp" : "") + (t != null ? " · fighting " + t.getName() : ""));
                 }
                 if (!svc.pending().isEmpty()) {

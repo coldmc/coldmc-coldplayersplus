@@ -48,6 +48,10 @@ import me.bill.fakePlayerPlugin.fakeplayer.FakePlayerManager;
 public final class PvpBots implements Listener {
     /** Set on every ColdPlayersPlus bot. KitPvP reads it to keep bots out of stats and rewards. */
     public static final String BOT_META = "cpp_bot";
+    /** Set on every PvP bot with its active profile's ELO rating. KitPvP reads it for ranked ELO math. */
+    public static final String BOT_ELO_META = "cpp_bot_elo";
+    /** Set on every PvP bot with its active profile id. */
+    public static final String BOT_PROFILE_META = "cpp_bot_profile";
 
     private final FakePlayerPlugin plugin;
     private volatile PvpSettings settings;
@@ -120,6 +124,7 @@ public final class PvpBots implements Listener {
         for (BotBrain b : brains.values()) {
             if (b.beforeDuel != null) b.beforeDuel = settings.profile(b.beforeDuel.id);
             b.profile = settings.profile(b.profile.id);
+            syncProfileMeta(b);
         }
         lastModelCheck = 0;
     }
@@ -220,6 +225,9 @@ public final class PvpBots implements Listener {
             if (p != null && !brains.containsKey(fp.getUuid())) {
                 String[] want = pending.get(fp.getName().toLowerCase(Locale.ROOT));
                 if (want != null) attach(fp, want[0], "1".equals(want[1]));
+            } else if (p != null) {
+                BotBrain existing = brains.get(fp.getUuid());
+                if (existing != null && !p.hasMetadata(BOT_ELO_META)) syncProfileMeta(existing);
             }
         }
         // two minutes after start, an auto-fill bot from before the restart that did not come back is forgotten
@@ -270,7 +278,7 @@ public final class PvpBots implements Listener {
         for (BotBrain b : brains.values()) {           // a bot whose duel is over plays as itself again
             if (b.beforeDuel == null) continue;
             Player bp = b.fp.getPlayer();
-            if (bp == null || !kp.inDuel(bp)) { b.profile = b.beforeDuel; b.beforeDuel = null; }
+            if (bp == null || !kp.inDuel(bp)) { b.profile = b.beforeDuel; b.beforeDuel = null; syncProfileMeta(b); }
         }
         Map<UUID, String> q = kp.queued();
         queuedSince.keySet().retainAll(q.keySet());
@@ -294,6 +302,7 @@ public final class PvpBots implements Listener {
             pick.profile = settings.profile(pickDuelProfile());
             if (!kp.startDuel(p, bot, queue)) { pick.profile = was; continue; }
             pick.beforeDuel = was;
+            syncProfileMeta(pick);
             pick.sleep(bot);
             queuedSince.remove(e.getKey());
             plugin.getLogger().info("[pvp] " + p.getName() + " waited " + (now - since) / 1000 + " s in the " + queue
@@ -395,8 +404,18 @@ public final class PvpBots implements Listener {
         BotBrain b = new BotBrain(this, fp, settings.profile(profileId), autoFill);
         brains.put(fp.getUuid(), b);
         pending.put(fp.getName().toLowerCase(Locale.ROOT), new String[]{b.profile.id, autoFill ? "1" : "0"});
+        syncProfileMeta(b);
         b.selectWeapon(p);
         return true;
+    }
+
+    /** Publishes the bot's active profile ELO and id via Bukkit metadata so KitPvP can read them. */
+    void syncProfileMeta(BotBrain b) {
+        if (b == null) return;
+        Player p = b.fp.getPlayer();
+        if (p == null) return;
+        p.setMetadata(BOT_ELO_META, new FixedMetadataValue(plugin, b.profile.elo));
+        p.setMetadata(BOT_PROFILE_META, new FixedMetadataValue(plugin, b.profile.id));
     }
 
     /** Takes the brain away; the bot stays online. */
@@ -410,6 +429,10 @@ public final class PvpBots implements Listener {
 
     private void detachQuiet(BotBrain b) {
         Player p = b.fp.getPlayer();
+        if (p != null) {
+            p.removeMetadata(BOT_ELO_META, plugin);
+            p.removeMetadata(BOT_PROFILE_META, plugin);
+        }
         b.release(p);
         manager().unlockNavigation(b.fp.getUuid());
     }
