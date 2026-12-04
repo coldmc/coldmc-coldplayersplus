@@ -22,6 +22,7 @@ import org.bukkit.util.BoundingBox;
 import org.bukkit.util.RayTraceResult;
 import org.bukkit.util.Vector;
 
+import me.bill.fakePlayerPlugin.fakeplayer.ColdTweaks;
 import me.bill.fakePlayerPlugin.fakeplayer.FakePlayer;
 import me.bill.fakePlayerPlugin.fakeplayer.NmsPlayerSpawner;
 
@@ -95,6 +96,11 @@ final class BotBrain {
     private Location lastPos;
     private int stuck;
 
+    // cached ledge/lava check (bots stay in the same integer block ahead for multiple ticks)
+    private World lastUnsafeWorld;
+    private int lastUnsafeX, lastUnsafeY, lastUnsafeZ;
+    private boolean lastUnsafeVal;
+
     BotBrain(PvpBots svc, FakePlayer fp, Profile profile, boolean autoFill) {
         this.svc = svc;
         this.fp = fp;
@@ -102,9 +108,8 @@ final class BotBrain {
         this.profile = profile;
         this.autoFill = autoFill;
         this.cps = profile.cps();
-        // A new bot enters its MMOProfiles profile a few seconds after it spawns, and KitPvP ends a
-        // session on a profile switch: joining before that was undone (dev test, 2026-11-23).
-        this.nextJoinTry = svc.tick() + 200;
+        // Wait briefly for MMOProfiles to finish choosing the bot's profile (checked via ColdTweaks.hasProfileReady).
+        this.nextJoinTry = svc.tick() + 60;
     }
 
     UUID target() { return target; }
@@ -149,6 +154,10 @@ final class BotBrain {
             if (!kp.inGame(bot)) {
                 release(bot);
                 if (now >= nextJoinTry) {
+                    if (!ColdTweaks.hasProfileReady(bot)) {
+                        nextJoinTry = now + 20;
+                        return;
+                    }
                     nextJoinTry = now + 100;
                     svc.tryJoin(bot);
                 }
@@ -434,16 +443,32 @@ final class BotBrain {
 
     private boolean unsafe(World w, Location me, Vector dir) {
         if (dir.lengthSquared() < 1e-6) return false;
-        Location ahead = me.clone().add(dir.clone().multiply(0.9));
-        Block feet = ahead.getBlock();
-        if (bad(feet.getType()) || bad(feet.getRelative(BlockFace.DOWN).getType())) return true;
+        int bx = (int) Math.floor(me.getX() + dir.getX() * 0.9);
+        int by = (int) Math.floor(me.getY());
+        int bz = (int) Math.floor(me.getZ() + dir.getZ() * 0.9);
+        if (w == lastUnsafeWorld && bx == lastUnsafeX && by == lastUnsafeY && bz == lastUnsafeZ) {
+            return lastUnsafeVal;
+        }
+        boolean res = computeUnsafe(w, bx, by, bz);
+        lastUnsafeWorld = w;
+        lastUnsafeX = bx;
+        lastUnsafeY = by;
+        lastUnsafeZ = bz;
+        lastUnsafeVal = res;
+        return res;
+    }
+
+    private boolean computeUnsafe(World w, int bx, int by, int bz) {
+        Material feet = w.getType(bx, by, bz);
+        if (bad(feet)) return true;
+        int minY = w.getMinHeight();
         int maxDrop = svc.settings().maxSafeDrop;
-        Block b = feet;
-        for (int i = 0; i <= maxDrop; i++) {
-            b = b.getRelative(BlockFace.DOWN);
-            if (b.getY() < w.getMinHeight()) return true;
-            if (bad(b.getType())) return true;
-            if (b.getType().isSolid() || b.isLiquid()) return false;
+        for (int i = 1; i <= maxDrop + 1; i++) {
+            int y = by - i;
+            if (y < minY) return true;
+            Material m = w.getType(bx, y, bz);
+            if (bad(m)) return true;
+            if (m.isSolid() || m == Material.WATER) return false;
         }
         return true; // nothing to land on within max-safe-drop
     }
@@ -482,7 +507,11 @@ final class BotBrain {
     private void attack(Player bot, Player t, long now) {
         if (now >= nextCpsRoll) { cps = profile.cps(); nextCpsRoll = now + 40 + rnd.nextInt(40); }
         if (now < nextSwingAt) return;
-        if (svc.noFightAt(bot, bot.getLocation()) || svc.noFightAt(bot, t.getLocation())) return;
+        // Fast distance reject before WorldGuard and block raytracing.
+        Location bl = bot.getLocation(), tl = t.getLocation();
+        double maxDist = profile.reach + 1.2;
+        if (bl.distanceSquared(tl) > maxDist * maxDist) return;
+        if (svc.noFightAt(bot, bl) || svc.noFightAt(bot, tl)) return;
         double reachNow = profile.reach - rnd.nextDouble() * 0.2;
         RayTraceResult hit = rayHit(bot, t, reachNow);
         // swings come from the decision, but in reach and on target a player clicks more

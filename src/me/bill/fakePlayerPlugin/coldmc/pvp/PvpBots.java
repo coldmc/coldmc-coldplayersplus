@@ -36,6 +36,7 @@ import org.bukkit.metadata.FixedMetadataValue;
 import org.bukkit.scheduler.BukkitTask;
 
 import me.bill.fakePlayerPlugin.FakePlayerPlugin;
+import me.bill.fakePlayerPlugin.fakeplayer.ColdTweaks;
 import me.bill.fakePlayerPlugin.fakeplayer.FakePlayer;
 import me.bill.fakePlayerPlugin.fakeplayer.FakePlayerManager;
 
@@ -56,6 +57,7 @@ public final class PvpBots implements Listener {
     private final CombatView view = new CombatView();
     private CombatRecorder recorder;
     private final Map<UUID, BotBrain> brains = new LinkedHashMap<>();
+    private final List<BotBrain> tickBuf = new ArrayList<>();
     /** Bots that should get a brain when they (re)appear: lower-case name -> [profile, autofill?]. */
     private final Map<String, String[]> pending = new LinkedHashMap<>();
     /** Names spawned by this service, with when - so a spawn in flight is counted against the caps. */
@@ -161,10 +163,13 @@ public final class PvpBots implements Listener {
         if (!brains.isEmpty() || sample) {
             for (Player p : online) if (kp != null ? kp.inGame(p) : brains.containsKey(p.getUniqueId())) view.observe(p, tick);
         }
-        if (settings.enabled) {
-            for (BotBrain b : new ArrayList<>(brains.values())) {
+        if (settings.enabled && !brains.isEmpty()) {
+            tickBuf.clear();
+            tickBuf.addAll(brains.values());
+            for (int i = 0, n = tickBuf.size(); i < n; i++) {
+                BotBrain b = tickBuf.get(i);
                 Player bp = b.fp.getPlayer();
-                if (bp != null) view.observe(bp, tick);
+                if (bp != null && kp != null && !kp.inGame(bp)) view.observe(bp, tick);
                 try {
                     b.tick(tick);
                 } catch (RuntimeException ex) {
@@ -172,6 +177,7 @@ public final class PvpBots implements Listener {
                     if (plugin.getConfig().getBoolean("debug", false)) ex.printStackTrace();
                 }
             }
+            tickBuf.clear();
         }
         if (sample) sampleHumans(online, kp);
     }
@@ -542,6 +548,7 @@ public final class PvpBots implements Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     public void onQuit(PlayerQuitEvent e) {
         UUID id = e.getPlayer().getUniqueId();
+        ColdTweaks.clearProfileState(id);
         view.forget(id);
         BotBrain b = brains.remove(id);
         if (b == null) return;
@@ -584,21 +591,34 @@ public final class PvpBots implements Listener {
         return l.get(ThreadLocalRandom.current().nextInt(l.size()));
     }
 
-    /** Spawns bots that get a brain as soon as they are online. Returns how many spawns were started. */
+    /** Spawns bots that get a brain as soon as they are online. Staggers multi-bot spawns to avoid lag spikes. */
     int spawnBots(int count, String profile, boolean autoFill, Location at) {
         Location loc = at;
         if (!autoFill || settings.spawnLocation.isBlank()) { if (loc == null) return 0; }
         else loc = parseLocation(settings.spawnLocation, at);
         if (loc == null) return 0;
         int started = 0;
+        final Location spawnAt = loc.clone();
         for (int i = 0; i < count && brains.size() + pendingSpawns() < settings.maxBots; i++) {
             String name = freeName();
             if (name == null) break;
             String key = name.toLowerCase(Locale.ROOT);
             pending.put(key, new String[]{settings.profile(profile).id, autoFill ? "1" : "0"});
             recentSpawns.put(key, System.currentTimeMillis());
-            if (manager().spawn(loc, 1, null, name, true) > 0) started++;
-            else { pending.remove(key); recentSpawns.remove(key); }
+            if (started == 0) {
+                if (manager().spawn(spawnAt, 1, null, name, true) > 0) started++;
+                else { pending.remove(key); recentSpawns.remove(key); }
+            } else {
+                long delay = started * 4L;
+                started++;
+                Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                    if (!plugin.isEnabled() || !pending.containsKey(key)) { recentSpawns.remove(key); return; }
+                    if (manager().spawn(spawnAt, 1, null, name, true) <= 0) {
+                        pending.remove(key);
+                        recentSpawns.remove(key);
+                    }
+                }, delay);
+            }
         }
         return started;
     }
